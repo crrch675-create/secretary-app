@@ -42,6 +42,29 @@
   .grid .hours span { position:absolute; right:4px; transform:translateY(-50%); }
   .block { position:absolute; overflow:hidden; background:#e7ebf5; border-left:3px solid var(--navy); border-radius:4px; font-size:12px;
            line-height:1.25; padding:1px 3px; overflow-wrap:anywhere; }
+  .gwrap { overflow-x:auto; background:#fff; border-radius:12px; margin-bottom:14px; }
+  .gantt { border-collapse:collapse; table-layout:fixed; width:100%; min-width:960px; font-size:13px; }
+  .gantt th, .gantt td { border:1px solid var(--line); padding:0; height:30px; text-align:center; }
+  .gantt .name { width:190px; position:sticky; left:0; background:#fff; z-index:1; text-align:left; padding:0 8px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .gantt thead th { font-weight:400; color:var(--sub); line-height:1.2; height:38px; }
+  .gantt .sun { color:var(--ng); }
+  .gantt .now { background:#fbf3df; }
+  .gantt tr.group td { border-top:2px solid #b9c0d0; }
+  .gantt tr.group .name { font-weight:700; font-size:14px; }
+  .gantt .name.sub { padding-left:18px; }
+  @media (max-width:899px) { .gantt .name { width:96px; font-size:12px; } .gantt tr.group .name { font-size:12px; } .gantt .name.sub { padding-left:12px; } }
+  .mk { font-size:18px; line-height:1; color:var(--navy); }
+  .mk.done { color:var(--ok); }
+  .mk.over { color:var(--ng); }
+  .gantt td.span { position:relative; }
+  .gantt td.span::after { content:""; position:absolute; left:-1px; right:-1px; top:50%; height:3px; margin-top:-1px; background:var(--navy); }
+  .gantt td.span.done::after { background:var(--ok); }
+  .gantt td.span.over::after { background:var(--ng); }
+  .gantt td.span.first::after { left:45%; }
+  .gantt td.span.last::after { right:45%; }
+  .gantt td.span.first::before, .gantt td.span.last::before { content:""; position:absolute; top:50%; margin-top:-7px; width:2px; height:13px; background:var(--navy); }
+  .gantt td.span.first::before { left:45%; }
+  .gantt td.span.last::before { right:45%; }
   .proj { background:#fff; border-radius:14px; padding:10px 14px; margin-bottom:10px; }
   .proj h3 { margin:0 0 6px; font-size:18px; display:flex; justify-content:space-between; gap:8px; }
   .proj h3 small { color:var(--sub); font-weight:400; font-size:14px; flex:none; }
@@ -237,30 +260,89 @@
   wide.addEventListener('change', drawWeek);
 
   /* ---------- プロジェクト ---------- */
+  let monthOffset = 0;
+
   async function loadProjects() {
     const box = $('page-projects');
+    const want = monthOffset;
     if (!box.firstChild) box.replaceChildren(el('div', 'empty', '読み込み中…'));
-    const r = await api({ action: 'projects' });
+    const r = await api({ action: 'projects', offset: want });
+    if (want !== monthOffset) return;          // 古い月の返事は捨てる
     if (!r.ok) { box.replaceChildren(el('div', 'msg bot err', r.error)); return; }
-    const out = [];
-    r.view.projects.forEach(p => {
+    const v = r.view;
+    const nav = el('div', 'weeknav');
+    const move = (label, to) => { const b = el('button', '', label); b.onclick = () => { monthOffset = to; loadProjects(); }; return b; };
+    nav.append(move('‹ 前', want - 1), el('b', '', (+v.month.slice(0, 4)) + '年' + (+v.month.slice(5)) + '月'), move('次 ›', want + 1));
+    const out = [nav];
+    if (!v.groups.length) {
+      out.push(el('div', 'empty', 'プロジェクトはまだありません。「次のセミナーは3月15日。準備の段取りを考えて」のように話すと、ここに出ます。'));
+      box.replaceChildren(...out);
+      return;
+    }
+    const wrap = el('div', 'gwrap');
+    wrap.appendChild(ganttTable(v, r.today));
+    out.push(wrap);
+    v.groups.filter(g => g.open.length).forEach(g => {
       const card = el('div', 'proj');
-      const h = el('h3', '', p.name);
-      h.appendChild(el('small', '', p.done + ' / ' + p.total + ' 済'));
-      const bar = el('div', 'bar'), fill = el('i');
-      fill.style.width = (p.done * 100 / p.total) + '%';
-      bar.appendChild(fill);
-      card.append(h, bar);
+      const h = el('h3', '', g.name);
+      h.appendChild(el('small', '', g.done + ' / ' + g.total + ' 済'));
+      card.appendChild(h);
       // 長期の項目はここでは完了にできない
-      p.open.forEach(t => card.appendChild(t.long ? el('div', 'line', t.title) : todoRow(t, t.due && t.due < r.today ? 'over' : '')));
+      g.open.forEach(t => card.appendChild(t.long ? el('div', 'line', t.title) : todoRow(t, t.due && t.due < r.today ? 'over' : '')));
       out.push(card);
     });
-    if (!out.length) out.push(el('div', 'empty', 'プロジェクトはまだありません。「次のセミナーは3月15日。準備の段取りを考えて」のように話すと、まとまって出ます。'));
-    if (r.view.themes.length) {
-      out.push(el('h2', '', 'テーマ（長期）'));
-      r.view.themes.forEach(t => out.push(el('div', 'allday', t.title)));
-    }
     box.replaceChildren(...out);
+    // 狭い画面では、今日の少し前が見える位置にする
+    const now = wrap.querySelector('thead .now');
+    if (now) wrap.scrollLeft = Math.max(0, now.offsetLeft - wrap.querySelector('thead .name').offsetWidth - now.offsetWidth * 4);
+  }
+
+  // 手帳の月間ページと同じ: 上に日付、左に項目、○は期限、線は期間
+  function ganttTable(v, today) {
+    const table = el('table', 'gantt'), head = el('thead'), body = el('tbody');
+    const cls = d => (d.weekday === '日' ? ' sun' : '') + (d.date === today ? ' now' : '');
+    const hr = el('tr');
+    hr.appendChild(el('th', 'name', ''));
+    v.days.forEach(d => {
+      const th = el('th', cls(d), d.day);
+      th.appendChild(el('br'));
+      th.append(d.weekday);
+      hr.appendChild(th);
+    });
+    head.appendChild(hr);
+    const row = (label, line, group) => {
+      const tr = el('tr', group ? 'group' : '');
+      const name = el('td', 'name' + (group ? '' : ' sub'), label);
+      name.title = label;
+      tr.appendChild(name);
+      v.days.forEach(d => {
+        const td = el('td', cls(d).trim());
+        if (line) {
+          line.bars.filter(b => d.day >= b.from && d.day <= b.to).forEach(b => {
+            td.classList.add('span');
+            if (b.done) td.classList.add('done');
+            if (b.over) td.classList.add('over');
+            if (d.day === b.from && !b.openLeft) td.classList.add('first');
+            if (d.day === b.to && !b.openRight) td.classList.add('last');
+          });
+          const marks = line.marks.filter(m => m.day === d.day);
+          if (marks.length) {
+            const m = marks.find(x => x.over) || marks.find(x => !x.done) || marks[0];
+            td.appendChild(el('span', 'mk' + (m.done ? ' done' : m.over ? ' over' : ''), m.done ? '●' : '○'));
+          }
+        }
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    };
+    v.groups.forEach(g => {
+      // 項目が1つで名前が同じ（テーマ）なら1行にする
+      if (g.lines.length === 1 && g.lines[0].title === g.name) { row(g.name, g.lines[0], true); return; }
+      row(g.name, null, true);
+      g.lines.forEach(l => row(l.title, l, false));
+    });
+    table.append(head, body);
+    return table;
   }
 
   /* ---------- タブ ---------- */
@@ -295,7 +377,7 @@
     d.ops.forEach(o => {
       let when = '';
       if (o.kind === 'event') when = md(o.date) + ' ' + o.startTime + '-' + o.endTime + ' ';
-      else if (o.date) when = md(o.date) + 'まで ';
+      else if (o.date) when = o.startDate ? md(o.startDate) + '〜' + md(o.date) + ' ' : md(o.date) + 'まで ';
       box.appendChild(el('div', '', KIND[o.kind] + '　' + when + o.title));
     });
     addNode(box);
