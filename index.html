@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1b2a49">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>秘書</title>
+<style>
+  :root { --navy:#1b2a49; --gold:#b8913b; --bg:#f2f4f8; --ok:#1e7a46; --ng:#b3261e; --line:#e2e5ec; --sub:#7a8296; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; }
+  body { font-family:-apple-system,"Segoe UI","Hiragino Sans","Yu Gothic",sans-serif; background:var(--bg); color:#1d2433;
+         font-size:18px; -webkit-text-size-adjust:100%; }
+  header { background:var(--navy); color:#fff; padding:calc(14px + env(safe-area-inset-top)) 20px 14px; font-size:22px; font-weight:700;
+           position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; }
+  header b { color:var(--gold); }
+  header button { background:none; border:1px solid rgba(255,255,255,.4); color:#fff; border-radius:10px; font-size:15px; padding:6px 12px; }
+  main { max-width:1100px; margin:0 auto; padding:12px 12px 190px; }
+  @media (min-width:900px) { main { display:grid; grid-template-columns:1fr 1fr; gap:18px; align-items:start; } }
+  h2 { font-size:15px; color:var(--sub); margin:18px 4px 8px; }
+  h2:first-child { margin-top:4px; }
+  .row { display:flex; gap:10px; margin-bottom:6px; }
+  .time { width:52px; flex:none; text-align:right; font-size:15px; color:var(--sub); padding-top:10px; font-variant-numeric:tabular-nums; }
+  .ev { flex:1; background:#fff; border-left:6px solid var(--navy); border-radius:12px; padding:9px 14px; box-shadow:0 1px 3px rgba(20,30,60,.08);
+        overflow-wrap:anywhere; }
+  .ev small { display:block; color:var(--sub); font-size:14px; }
+  .gap { flex:1; border:2px dashed #cfd4e0; border-radius:12px; padding:8px 14px; color:var(--sub); font-size:16px; }
+  .allday { background:#fff; border-left:6px solid var(--gold); border-radius:12px; padding:9px 14px; margin-bottom:6px; overflow-wrap:anywhere; }
+  .todo { display:flex; align-items:center; gap:12px; background:#fff; border-radius:12px; padding:10px 12px; margin-bottom:6px; }
+  .todo button { width:30px; height:30px; flex:none; border-radius:50%; border:2px solid var(--navy); background:#fff; font-size:16px; color:#fff; }
+  .todo .t { flex:1; overflow-wrap:anywhere; }
+  .todo .d { font-size:14px; color:var(--sub); flex:none; }
+  .todo.over .d { color:var(--ng); font-weight:700; }
+  .todo.done .t { text-decoration:line-through; color:var(--sub); }
+  .todo.done button { background:var(--ok); border-color:var(--ok); }
+  .empty { color:var(--sub); padding:8px 4px; font-size:16px; }
+  .msg { padding:12px 14px; border-radius:16px; margin-bottom:8px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; max-width:92%; }
+  .msg.user { background:var(--navy); color:#fff; margin-left:auto; }
+  .msg.bot { background:#fff; box-shadow:0 1px 3px rgba(20,30,60,.08); }
+  .msg.err { background:#fdecea; color:var(--ng); }
+  .draft { border:2px solid var(--gold); background:#fffaf0; border-radius:16px; padding:10px 14px; margin-bottom:8px; }
+  .draft div { padding:5px 0; border-bottom:1px solid #f0e6cc; overflow-wrap:anywhere; }
+  .draft div:last-child { border:none; }
+  .composer { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); z-index:6;
+              padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .composer .in { max-width:760px; margin:0 auto; display:flex; gap:8px; align-items:flex-end; }
+  textarea { flex:1; border:1px solid var(--line); border-radius:14px; padding:12px 14px; font-size:19px; font-family:inherit; resize:none;
+             height:54px; max-height:140px; outline:none; min-width:0; scrollbar-width:none; }
+  .composer button { height:54px; border-radius:14px; border:2px solid var(--navy); font-size:20px; flex:none; min-width:54px; }
+  #mic { background:#fff; }
+  #mic.on { background:var(--ng); border-color:var(--ng); }
+  #send { background:var(--navy); color:#fff; font-weight:700; padding:0 16px; font-size:17px; }
+  .composer button:disabled { opacity:.5; }
+</style>
+</head>
+<body>
+<header><span id="title">秘<b>書</b></span><button id="reload">更新</button></header>
+<main>
+  <section id="today"><div class="empty">読み込み中…</div></section>
+  <section><h2>秘書と話す</h2><div id="chat"><div class="empty">例:「来週木曜10時に打合せ、それまでに資料を作る」<br>直前の登録は「戻して」で取り消せます。</div></div></section>
+</main>
+<div class="composer"><div class="in">
+  <textarea id="text" placeholder="秘書に話す…"></textarea>
+  <button id="mic" aria-label="話して入力">🎤</button>
+  <button id="send">送る</button>
+</div></div>
+
+<script>
+  const $ = id => document.getElementById(id);
+  // 予定名などは必ず textContent で差し込む
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  /* ---------- 接続設定（初回URLの #k=合言葉&u=接続先 を端末内にだけ保存） ---------- */
+  (function () {
+    const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+    if (h.get('k') && h.get('u')) {
+      localStorage.setItem('sec_cfg', JSON.stringify({ k: h.get('k'), u: h.get('u') }));
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  })();
+  const cfg = () => { try { return JSON.parse(localStorage.getItem('sec_cfg') || 'null'); } catch (e) { return null; } };
+
+  async function api(body) {
+    const c = cfg();
+    if (!c) return { ok: false, error: '初期設定がありません。最初の設定用URLから、もう一度開いてください。' };
+    try {
+      const r = await fetch(c.u, {
+        method: 'POST', redirect: 'follow',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(Object.assign({ token: c.k }, body))
+      });
+      const j = await r.json();
+      if (j && j.error === 'auth') return { ok: false, error: '合言葉が違います。最初の設定用URLから開き直してください。' };
+      return j;
+    } catch (e) {
+      return { ok: false, error: '通信できませんでした。電波の状態を確認して、もう一度お試しください。' };
+    }
+  }
+
+  /* ---------- 今日 ---------- */
+  const md = s => s ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : '';
+  const span = m => m >= 60 ? Math.floor(m / 60) + '時間' + (m % 60 ? m % 60 + '分' : '') : m + '分';
+
+  async function loadToday() {
+    const r = await api({ action: 'today' });
+    const box = $('today');
+    if (!r.ok) { box.replaceChildren(el('div', 'msg bot err', r.error)); return; }
+    const v = r.view;
+    const day = '日月火水木金土'[new Date(r.date + 'T00:00:00').getDay()];
+    $('title').textContent = md(r.date) + '（' + day + '）';
+    const out = [el('h2', '', '今日の予定')];
+    v.allDay.forEach(t => out.push(el('div', 'allday', '終日　' + t)));
+    v.timeline.forEach(x => {
+      const row = el('div', 'row');
+      row.appendChild(el('div', 'time', x.start));
+      if (x.type === 'gap') row.appendChild(el('div', 'gap', '空き ' + span(x.minutes) + '（' + x.end + 'まで）'));
+      else {
+        const e = el('div', 'ev', x.title);
+        e.appendChild(el('small', '', x.start + '〜' + x.end));
+        row.appendChild(e);
+      }
+      out.push(row);
+    });
+    let any = false;
+    [['期限切れ', v.overdue, 'over'], ['今日まで', v.dueToday, ''], ['3日以内', v.others, '']].forEach(([name, list, cls]) => {
+      if (!list.length) return;
+      any = true;
+      out.push(el('h2', '', name));
+      list.forEach(t => out.push(todoRow(t, cls)));
+    });
+    if (!any) out.push(el('h2', '', 'ToDo'), el('div', 'empty', '3日以内に期限のくるToDoはありません。'));
+    box.replaceChildren(...out);
+  }
+
+  function todoRow(t, cls) {
+    const row = el('div', 'todo ' + cls);
+    const b = el('button', '', '✓');
+    b.setAttribute('aria-label', '完了');
+    b.onclick = async () => {
+      // もう一度押すと元に戻る
+      const done = !row.classList.contains('done');
+      b.disabled = true;
+      const r = await api({ action: 'done', id: t.id, done: done });
+      b.disabled = false;
+      if (r.ok) row.classList.toggle('done', done); else addMsg('bot err', r.error);
+    };
+    row.append(b, el('div', 't', t.title), el('div', 'd', md(t.due)));
+    return row;
+  }
+
+  /* ---------- 対話 ---------- */
+  const history_ = [];
+  let draft = null, busy = false;
+  const KIND = { event: '予定', todo: 'ToDo', long: '長期', memo: 'メモ' };
+
+  function addNode(node) {
+    const c = $('chat');
+    const first = c.querySelector('.empty');
+    if (first) first.remove();
+    c.appendChild(node);
+    node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return node;
+  }
+  const addMsg = (cls, text) => addNode(el('div', 'msg ' + cls, text));
+
+  function showDraft(d) {
+    document.querySelectorAll('.draft').forEach(n => n.remove());
+    if (!d || d.type !== 'add') return;
+    const box = el('div', 'draft');
+    d.ops.forEach(o => {
+      let when = '';
+      if (o.kind === 'event') when = md(o.date) + ' ' + o.startTime + '-' + o.endTime + ' ';
+      else if (o.date) when = md(o.date) + 'まで ';
+      box.appendChild(el('div', '', KIND[o.kind] + '　' + when + o.title));
+    });
+    addNode(box);
+  }
+
+  async function send() {
+    if (busy) return;                              // 連打による二重送信を防ぐ
+    const text = $('text').value.trim();
+    if (!text) return;
+    busy = true; $('send').disabled = true; $('send').textContent = '…';
+    const mine = addMsg('user', text);
+    const r = await api({ action: 'talk', text: text, history: history_.slice(-10), draft: draft });
+    busy = false; $('send').disabled = false; $('send').textContent = '送る';
+    if (!r.ok) { mine.remove(); addMsg('bot err', r.error); return; }   // 失敗時は入力を残す
+    $('text').value = '';
+    history_.push({ role: 'user', text: text }, { role: 'bot', text: r.reply });
+    draft = r.draft;
+    addMsg('bot', r.reply);
+    showDraft(draft);
+    if (r.applied) loadToday();
+  }
+  $('send').onclick = send;
+  $('reload').onclick = loadToday;
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadToday(); });
+
+  /* ---------- 音声入力（話し終えたら、そのまま送る。登録は案を確認してから） ---------- */
+  let rec = null, listening = false;
+  $('mic').onclick = () => {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { addMsg('bot err', 'このブラウザは音声入力に対応していません。Chromeで開いてください。'); return; }
+    if (listening) { rec.stop(); return; }
+    let finalText = '', heard = false, failed = false;
+    const base = $('text').value ? $('text').value + ' ' : '';
+    try {
+      rec = new SR();
+      rec.lang = 'ja-JP'; rec.interimResults = true; rec.continuous = false;
+      rec.onresult = e => {
+        let interim = '';
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const t = e.results[i][0].transcript;
+          if (e.results[i].isFinal) finalText += t; else interim += t;
+        }
+        heard = true;
+        $('text').value = base + finalText + interim;
+      };
+      rec.onerror = e => {
+        failed = true;
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') addMsg('bot err', 'マイクの使用が許可されていません。アドレスバー左の設定から許可してください。');
+        else if (e.error === 'audio-capture') addMsg('bot err', 'マイクが見つかりません。');
+      };
+      rec.onend = () => {
+        listening = false; $('mic').classList.remove('on');
+        if (heard && !failed) send();
+      };
+      rec.start();
+      listening = true; $('mic').classList.add('on');
+    } catch (err) { addMsg('bot err', '音声入力を始められませんでした。'); }
+  };
+
+  loadToday();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
