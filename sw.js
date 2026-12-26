@@ -1,5 +1,5 @@
 // 画面の部品だけを保存する（予定やToDoは保存しない）。通信できるときは常に最新を取りに行く。
-const CACHE = 'secretary-v7';
+const CACHE = 'secretary-v8';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

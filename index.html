@@ -301,7 +301,8 @@
     const members = g.ids.map(id => items[id]);
     const same = x => x.replace(/\s/g, '').toLowerCase();
     const heads = members.filter(t => same(t.title) === same(g.name));
-    const head = heads.find(t => t.due) || heads.find(t => t.long) || heads[0];
+    const live = heads.filter(t => !t.completed || t.due);
+    const head = live.find(t => t.due) || live.find(t => t.long) || live[0];
     const children = members.length - heads.length;
     project = { name: g.name, members: members, children: children };
     $('p-title').value = g.name;
