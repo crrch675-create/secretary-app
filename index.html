@@ -93,12 +93,34 @@
               padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
   .composer .in { max-width:760px; margin:0 auto; display:flex; gap:8px; align-items:flex-end; }
   textarea { flex:1; border:1px solid var(--line); border-radius:14px; padding:12px 14px; font-size:19px; font-family:inherit; resize:none;
-             height:54px; max-height:140px; outline:none; min-width:0; scrollbar-width:none; }
-  .composer button { height:54px; border-radius:14px; border:2px solid var(--navy); font-size:20px; flex:none; min-width:54px; }
+             height:54px; height:96px; max-height:min(264px,40vh); line-height:1.45; outline:none; min-width:0; overflow-y:auto; }
+  .composer .btncol { display:flex; flex-direction:column; gap:8px; flex:none; }
+  .composer button { height:44px; border-radius:12px; border:2px solid var(--navy); font-size:20px; flex:none; width:60px; padding:0; }
   #mic { background:#fff; }
   #mic.on { background:var(--ng); border-color:var(--ng); }
-  #send { background:var(--navy); color:#fff; font-weight:700; padding:0 16px; font-size:17px; }
+  #send { background:var(--navy); color:#fff; font-weight:700; font-size:16px; }
   .composer button:disabled { opacity:.5; }
+  .add { border:1px solid var(--navy); background:#fff; color:var(--navy); border-radius:10px; padding:8px 14px; font-size:15px; font-weight:700; }
+  .addbar { display:flex; justify-content:flex-end; margin-bottom:8px; }
+  .tap { cursor:pointer; }
+  .day h3 { display:flex; justify-content:space-between; align-items:center; }
+  .day h3 button { border:1px solid var(--line); background:#fff; border-radius:8px; width:34px; height:28px; font-size:18px; color:var(--navy); }
+  .grid .col, .grid .head, .grid .ad { cursor:pointer; }
+  .gantt tbody td { cursor:pointer; }
+  dialog { border:none; border-radius:16px; padding:18px; width:min(440px,94vw); box-shadow:0 10px 40px rgba(20,30,60,.3); }
+  dialog::backdrop { background:rgba(20,30,60,.4); }
+  dialog h3 { margin:0 0 10px; font-size:18px; }
+  dialog label { display:block; font-size:14px; color:var(--sub); margin-bottom:10px; }
+  dialog input, dialog select { display:block; width:100%; margin-top:3px; border:1px solid var(--line); border-radius:10px; padding:9px 10px; font-size:17px; font-family:inherit; background:#fff; color:#1d2433; }
+  dialog .two { display:flex; gap:10px; }
+  dialog .two label { flex:1; min-width:0; }
+  dialog .check { display:flex; gap:8px; align-items:center; color:#1d2433; font-size:16px; }
+  dialog .check input { display:inline; width:22px; height:22px; margin:0; }
+  dialog .btns { display:flex; gap:8px; margin-top:6px; }
+  dialog .btns button { height:46px; border-radius:12px; border:2px solid var(--navy); background:#fff; font-size:16px; padding:0 16px; }
+  dialog .btns .save { background:var(--navy); color:#fff; font-weight:700; margin-left:auto; }
+  dialog .btns .del { border-color:var(--ng); color:var(--ng); }
+  dialog .err { color:var(--ng); font-size:15px; margin-bottom:8px; }
 </style>
 </head>
 <body>
@@ -111,11 +133,27 @@
   <div id="page-projects" hidden></div>
 </main>
 <div class="composer"><div class="in">
-  <textarea id="text" placeholder="秘書に話す…"></textarea>
-  <button id="mic" aria-label="話して入力">🎤</button>
-  <button id="send">送る</button>
+  <textarea id="text" rows="1" placeholder="秘書に話す…"></textarea>
+  <div class="btncol"><button id="mic" aria-label="話して入力">🎤</button><button id="send">送る</button></div>
 </div>
 <nav class="tabs"><button data-tab="talk" class="on">話す</button><button data-tab="week">週</button><button data-tab="projects">プロジェクト</button></nav></div>
+
+<dialog id="editor">
+  <form id="form" novalidate>
+    <h3 id="f-head"></h3>
+    <label id="l-kind">種類<select id="f-kind"><option value="task">ToDo</option><option value="event">予定</option><option value="long">長期の項目</option></select></label>
+    <label>件名<input id="f-title" maxlength="200" autocomplete="off"></label>
+    <div class="two"><label id="l-start">開始日（任意）<input type="date" id="f-start"></label>
+      <label><span id="l-date">期限</span><input type="date" id="f-date"></label>
+      <label id="l-end">終了日（任意）<input type="date" id="f-end"></label></div>
+    <div class="two" id="l-time"><label>開始時刻（空欄は終日）<input type="time" id="f-from"></label><label>終了時刻<input type="time" id="f-to"></label></div>
+    <label id="l-project">プロジェクト（内訳なら元の件名）<input id="f-project" list="projects" maxlength="40" autocomplete="off"></label>
+    <datalist id="projects"></datalist>
+    <label class="check" id="l-done"><input type="checkbox" id="f-done">完了</label>
+    <div class="err" id="f-err" hidden></div>
+    <div class="btns"><button type="button" class="del" id="f-del">削除</button><button type="button" id="f-close">閉じる</button><button type="submit" class="save" id="f-save">保存</button></div>
+  </form>
+</dialog>
 
 <script>
   const $ = id => document.getElementById(id);
@@ -175,8 +213,73 @@
       if (r.ok) row.classList.toggle('done', done); else { showTab('talk'); addMsg('bot err', r.error); }
     };
     row.append(b, el('div', 't', t.title), el('div', 'd', md(t.due)));
+    row.classList.add('tap');
+    row.addEventListener('click', ev => { if (ev.target !== b) openTask(t, row.classList.contains('done')); });
     return row;
   }
+
+  /* ---------- 追加・編集 ---------- */
+  let editing = null;
+  const startOf = t => (String(t.notes || '').match(/\[start:(\d{4}-\d{2}-\d{2})\]/) || [])[1] || '';
+  const projectOf = t => (String(t.notes || '').match(/\[project:([^\]]+)\]/) || [])[1] || '';
+
+  function shapeForm() {
+    const k = $('f-kind').value, ev = k === 'event';
+    $('l-date').textContent = ev ? '日付' : '期限';
+    $('l-start').hidden = ev; $('l-project').hidden = ev;
+    $('l-end').hidden = !ev; $('l-time').hidden = !ev;
+  }
+  function openForm(head, ref, v) {
+    editing = ref;
+    $('f-head').textContent = head;
+    $('f-kind').value = v.kind || 'task';
+    $('f-title').value = v.title || '';
+    $('f-start').value = v.startDate || '';
+    $('f-date').value = v.date || '';
+    $('f-end').value = v.endDate || '';
+    $('f-from').value = v.startTime || '';
+    $('f-to').value = v.endTime || '';
+    $('f-project').value = v.project || '';
+    $('f-done').checked = !!v.done;
+    $('l-kind').hidden = !!ref.id;
+    $('l-done').hidden = !ref.id || v.kind === 'event';
+    $('f-del').hidden = !ref.id;
+    $('f-err').hidden = true;
+    shapeForm();
+    $('editor').showModal();
+  }
+  const openNew = v => openForm('追加', {}, v || {});
+  function openTask(t, done) {
+    openForm('編集', { id: t.id, long: !!t.long }, { kind: t.long ? 'long' : 'task', title: t.title, date: t.due, startDate: startOf(t), project: projectOf(t), done: done === undefined ? t.completed : done });
+  }
+  function openEvent(e) {
+    openForm('予定の編集', { id: e.id, calId: e.calId, startMs: e.startMs }, { kind: 'event', title: e.title, date: e.date,
+      endDate: e.allDay && e.endDate > e.date ? e.endDate : '', startTime: e.startTime, endTime: e.endTime });
+  }
+
+  function formItem() {
+    const k = $('f-kind').value;
+    const item = Object.assign({ type: k === 'event' ? 'event' : 'task', long: k === 'long', title: $('f-title').value, date: $('f-date').value }, editing);
+    if (k === 'event') { item.endDate = $('f-end').value; item.startTime = $('f-from').value; item.endTime = $('f-to').value; }
+    else { item.startDate = $('f-start').value; item.project = $('f-project').value; item.done = $('f-done').checked; }
+    if (editing.id) item.long = editing.long;
+    return item;
+  }
+  async function commit(action) {
+    const buttons = document.querySelectorAll('#editor button');
+    buttons.forEach(b => b.disabled = true);          // 二重送信を防ぐ
+    $('f-save').textContent = '処理中…';
+    const r = await api({ action: action, item: formItem() });
+    buttons.forEach(b => b.disabled = false);
+    $('f-save').textContent = '保存';
+    if (!r.ok) { $('f-err').textContent = r.error; $('f-err').hidden = false; return; }
+    $('editor').close();
+    refresh();
+  }
+  $('f-kind').onchange = shapeForm;
+  $('form').onsubmit = e => { e.preventDefault(); commit('save'); };
+  $('f-del').onclick = () => { if (confirm('「' + $('f-title').value + '」を削除します。よろしいですか？')) commit('remove'); };
+  $('f-close').onclick = () => $('editor').close();
 
   /* ---------- 週 ---------- */
   let weekOffset = 0, tab = 'talk', weekData = null;
@@ -201,14 +304,21 @@
     const move = (label, to) => { const b = el('button', '', label); b.onclick = () => { weekOffset = to; loadWeek(); }; return b; };
     const title = weekOffset === 0 ? '今週' : weekOffset === 1 ? '来週' : weekOffset === -1 ? '先週' : md(v.days[0].date) + 'の週';
     nav.append(move('‹ 前', weekOffset - 1), el('b', '', title), move('次 ›', weekOffset + 1));
-    const out = [nav];
+    const bar = el('div', 'addbar'), add = el('button', 'add', '＋ 追加');
+    add.onclick = () => openNew({ date: weekOffset === 0 ? today : v.days[0].date });
+    bar.appendChild(add);
+    const out = [nav, bar];
     if (wide.matches) out.push(weekGrid(v, today));
     else v.days.forEach(d => {
       const box = el('div', 'day' + (d.date === today ? ' today' : ''));
-      box.appendChild(el('h3', '', dayLabel(d)));
-      const line = (when, what) => { const l = el('div', 'line'); l.append(el('span', '', when), el('span', '', what)); box.appendChild(l); };
-      d.allDay.forEach(t => line('終日', t));
-      d.events.forEach(e => line(e.start + '-' + e.end, e.title));
+      const h = el('h3', '', dayLabel(d)), plus = el('button', '', '＋');
+      plus.setAttribute('aria-label', dayLabel(d) + 'に予定を追加');
+      plus.onclick = () => openNew({ kind: 'event', date: d.date });
+      h.appendChild(plus);
+      box.appendChild(h);
+      const line = (when, what, ref) => { const l = el('div', 'line tap'); l.append(el('span', '', when), el('span', '', what)); l.onclick = () => openEvent(ref); box.appendChild(l); };
+      (d.allDayItems || []).forEach(e => line('終日', e.title, e));
+      d.events.forEach(e => line(e.start + '-' + e.end, e.title, e.ref));
       if (!d.allDay.length && !d.events.length) box.appendChild(el('div', 'empty', '予定なし'));
       out.push(box);
     });
@@ -231,11 +341,12 @@
     const px = m => (m - from) * 0.8 + 'px';
     const g = el('div', 'grid');
     g.appendChild(el('div'));
-    v.days.forEach(d => g.appendChild(el('div', 'head' + (d.date === today ? ' today' : ''), dayLabel(d))));
+    v.days.forEach(d => { const h = el('div', 'head' + (d.date === today ? ' today' : ''), dayLabel(d) + ' ＋'); h.onclick = () => openNew({ kind: 'event', date: d.date }); g.appendChild(h); });
     g.appendChild(el('div'));
     v.days.forEach(d => {
       const c = el('div', 'ad');
-      d.allDay.forEach(t => c.appendChild(el('div', '', t)));
+      (d.allDayItems || []).forEach(e => { const x = el('div', '', e.title); x.onclick = ev => { ev.stopPropagation(); openEvent(e); }; c.appendChild(x); });
+      c.onclick = () => openNew({ kind: 'event', date: d.date });
       g.appendChild(c);
     });
     const hours = el('div', 'hours');
@@ -251,8 +362,15 @@
         b.style.height = Math.max(16, (e.endMin - e.startMin) * 0.8 - 2) + 'px';
         b.style.left = (e.col * 100 / e.cols) + '%';
         b.style.width = (100 / e.cols) + '%';
+        b.onclick = ev => { ev.stopPropagation(); openEvent(e.ref); };
         c.appendChild(b);
       });
+      // 空いている所を押すと、その時刻で追加
+      c.onclick = ev => {
+        const m = Math.min(1380, Math.floor((from + (ev.clientY - c.getBoundingClientRect().top) / 0.8) / 30) * 30);
+        const hm = x => ('0' + Math.floor(x / 60)).slice(-2) + ':' + ('0' + x % 60).slice(-2);
+        openNew({ kind: 'event', date: d.date, startTime: hm(m), endTime: hm(m + 60 > 1439 ? 1439 : m + 60) });
+      };
       g.appendChild(c);
     });
     return g;
@@ -273,7 +391,11 @@
     const nav = el('div', 'weeknav');
     const move = (label, to) => { const b = el('button', '', label); b.onclick = () => { monthOffset = to; loadProjects(); }; return b; };
     nav.append(move('‹ 前', want - 1), el('b', '', (+v.month.slice(0, 4)) + '年' + (+v.month.slice(5)) + '月'), move('次 ›', want + 1));
-    const out = [nav];
+    const bar = el('div', 'addbar'), add = el('button', 'add', '＋ 追加');
+    add.onclick = () => openNew({});
+    bar.appendChild(add);
+    $('projects').replaceChildren(...v.groups.map(g => { const o = el('option'); o.value = g.name; return o; }));
+    const out = [nav, bar];
     if (!v.groups.length) {
       out.push(el('div', 'empty', 'プロジェクトはまだありません。「次のセミナーは3月15日。準備の段取りを考えて」のように話すと、ここに出ます。'));
       box.replaceChildren(...out);
@@ -288,7 +410,10 @@
       h.appendChild(el('small', '', g.done + ' / ' + g.total + ' 済'));
       card.appendChild(h);
       // 長期の項目はここでは完了にできない
-      g.open.forEach(t => card.appendChild(t.long ? el('div', 'line', t.title) : todoRow(t, t.due && t.due < r.today ? 'over' : '')));
+      g.open.forEach(t => {
+        if (!t.long) { card.appendChild(todoRow(t, t.due && t.due < r.today ? 'over' : '')); return; }
+        const l = el('div', 'line tap', t.title); l.onclick = () => openTask(t); card.appendChild(l);
+      });
       out.push(card);
     });
     box.replaceChildren(...out);
@@ -310,15 +435,22 @@
       hr.appendChild(th);
     });
     head.appendChild(hr);
-    const row = (label, line, group) => {
+    // 項目名や印を押すと編集、空いている所を押すとその日に内訳を追加
+    const item = id => v.items[id];
+    const firstId = line => line && (line.marks[0] || line.bars[0]).id;
+    const row = (g, label, line, group) => {
       const tr = el('tr', group ? 'group' : '');
       const name = el('td', 'name' + (group ? '' : ' sub'), label);
       name.title = label;
+      const own = firstId(line) || (group ? (g.open.find(t => t.title === g.name) || {}).id : '');
+      name.onclick = () => own ? openTask(item(own)) : openNew({ project: g.name });
       tr.appendChild(name);
       v.days.forEach(d => {
         const td = el('td', cls(d).trim());
+        let id = '';
         if (line) {
           line.bars.filter(b => d.day >= b.from && d.day <= b.to).forEach(b => {
+            id = b.id;
             td.classList.add('span');
             if (b.done) td.classList.add('done');
             if (b.over) td.classList.add('over');
@@ -328,27 +460,29 @@
           const marks = line.marks.filter(m => m.day === d.day);
           if (marks.length) {
             const m = marks.find(x => x.over) || marks.find(x => !x.done) || marks[0];
+            id = m.id;
             td.appendChild(el('span', 'mk' + (m.done ? ' done' : m.over ? ' over' : ''), m.done ? '●' : '○'));
           }
         }
+        td.onclick = () => id ? openTask(item(id)) : openNew({ project: g.name, date: d.date });
         tr.appendChild(td);
       });
       body.appendChild(tr);
     };
     v.groups.forEach(g => {
-      // 項目が1つで名前が同じ（テーマ）なら1行にする
-      if (g.lines.length === 1 && g.lines[0].title === g.name) { row(g.name, g.lines[0], true); return; }
-      if (!g.lines.length) {
+      if (!g.head && !g.lines.length) {
         // 何も描けない行は、理由を書いておく
         const tr = el('tr', 'group'), name = el('td', 'name', g.name), rest = el('td');
         name.appendChild(el('small', '', g.open.every(t => !t.due) ? '日付未定' : 'この月はなし'));
+        const own = g.open.find(t => t.title === g.name);
+        name.onclick = rest.onclick = () => own ? openTask(item(own.id)) : openNew({ project: g.name });
         rest.colSpan = v.days.length;
         tr.append(name, rest);
         body.appendChild(tr);
         return;
       }
-      row(g.name, null, true);
-      g.lines.forEach(l => row(l.title, l, false));
+      row(g, g.name, g.head, true);
+      g.lines.forEach(l => row(g, l.title, l, false));
     });
     table.append(head, body);
     return table;
@@ -393,6 +527,14 @@
     addNode(box);
   }
 
+  function fit() {
+    const t = $('text');
+    t.style.height = '96px';
+    t.style.height = Math.max(96, t.scrollHeight + 2) + 'px';
+    document.querySelector('main').style.paddingBottom = (document.querySelector('.composer').offsetHeight + 40) + 'px';
+  }
+  $('text').addEventListener('input', fit);
+
   async function send() {
     if (busy) return;                              // 連打による二重送信を防ぐ
     const text = $('text').value.trim();
@@ -404,6 +546,7 @@
     busy = false; $('send').disabled = false; $('send').textContent = '送る';
     if (!r.ok) { mine.remove(); addMsg('bot err', r.error); return; }   // 失敗時は入力を残す
     $('text').value = '';
+    fit();
     history_.push({ role: 'user', text: text }, { role: 'bot', text: r.reply });
     draft = r.draft;
     addMsg('bot', r.reply);
@@ -432,6 +575,7 @@
         }
         heard = true;
         $('text').value = base + finalText + interim;
+        fit();
       };
       rec.onerror = e => {
         failed = true;
