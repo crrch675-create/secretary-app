@@ -20,6 +20,7 @@
   header button { background:none; border:1px solid rgba(255,255,255,.4); color:#fff; border-radius:10px; font-size:15px; padding:6px 12px; }
   main { max-width:1100px; margin:0 auto; padding:12px 12px 190px; }
   [hidden] { display:none !important; }
+  main.wide { max-width:1700px; }
   .tabs { max-width:760px; margin:8px auto 0; display:flex; gap:6px; }
   .composer .tabs button { flex:1; height:40px; border:none; background:none; color:var(--sub); font-size:15px; }
   .composer .tabs button.on { background:var(--navy); color:#fff; font-weight:700; }
@@ -43,28 +44,27 @@
   .block { position:absolute; overflow:hidden; background:#e7ebf5; border-left:3px solid var(--navy); border-radius:4px; font-size:12px;
            line-height:1.25; padding:1px 3px; overflow-wrap:anywhere; }
   .gwrap { overflow-x:auto; background:#fff; border-radius:12px; margin-bottom:14px; }
-  .gantt { border-collapse:collapse; table-layout:fixed; width:100%; min-width:960px; font-size:13px; }
-  .gantt th, .gantt td { border:1px solid var(--line); padding:0; height:30px; text-align:center; }
-  .gantt .name { width:190px; position:sticky; left:0; background:#fff; z-index:1; text-align:left; padding:0 8px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .gantt { border-collapse:collapse; table-layout:fixed; width:100%; min-width:1240px; font-size:16px; }
+  .gantt th, .gantt td { border:1px solid var(--line); padding:0; height:46px; text-align:center; }
+  .gantt .name { width:280px; position:sticky; left:0; background:#fff; z-index:1; text-align:left; padding:4px 10px; line-height:1.35; overflow-wrap:anywhere; }
   .gantt thead th { font-weight:400; color:var(--sub); line-height:1.2; height:38px; }
   .gantt .sun { color:var(--ng); }
   .gantt .now { background:#fbf3df; }
   .gantt tr.group td { border-top:2px solid #b9c0d0; }
-  .gantt tr.group .name { font-weight:700; font-size:14px; }
+  .gantt tr.group .name { font-weight:700; }
   .gantt .name.sub { padding-left:18px; }
-  @media (max-width:899px) { .gantt .name { width:96px; font-size:12px; } .gantt tr.group .name { font-size:12px; } .gantt .name.sub { padding-left:12px; } }
-  .mk { font-size:18px; line-height:1; color:var(--navy); }
+  .gantt .name small { display:block; font-weight:400; font-size:13px; color:var(--sub); }
+  @media (max-width:899px) { .gantt { min-width:1040px; } .gantt .name { width:130px; font-size:14px; padding:4px 6px; } .gantt .name.sub { padding-left:12px; } }
+  .mk { font-size:28px; font-weight:700; line-height:1; color:var(--navy); }
   .mk.done { color:var(--ok); }
   .mk.over { color:var(--ng); }
   .gantt td.span { position:relative; }
-  .gantt td.span::after { content:""; position:absolute; left:-1px; right:-1px; top:50%; height:3px; margin-top:-1px; background:var(--navy); }
+  .gantt td.span::after { content:""; position:absolute; left:-1px; right:-1px; top:50%; height:14px; margin-top:-7px; background:var(--navy); }
   .gantt td.span.done::after { background:var(--ok); }
   .gantt td.span.over::after { background:var(--ng); }
-  .gantt td.span.first::after { left:45%; }
-  .gantt td.span.last::after { right:45%; }
-  .gantt td.span.first::before, .gantt td.span.last::before { content:""; position:absolute; top:50%; margin-top:-7px; width:2px; height:13px; background:var(--navy); }
-  .gantt td.span.first::before { left:45%; }
-  .gantt td.span.last::before { right:45%; }
+  .gantt td.span.first::after { left:3px; border-radius:7px 0 0 7px; }
+  .gantt td.span.last::after { right:3px; border-radius:0 7px 7px 0; }
+  .gantt td.span.first.last::after { border-radius:7px; }
   .proj { background:#fff; border-radius:14px; padding:10px 14px; margin-bottom:10px; }
   .proj h3 { margin:0 0 6px; font-size:18px; display:flex; justify-content:space-between; gap:8px; }
   .proj h3 small { color:var(--sub); font-weight:400; font-size:14px; flex:none; }
@@ -282,7 +282,7 @@
     const wrap = el('div', 'gwrap');
     wrap.appendChild(ganttTable(v, r.today));
     out.push(wrap);
-    v.groups.filter(g => g.open.length).forEach(g => {
+    v.groups.filter(g => g.open.some(t => !t.long)).forEach(g => {
       const card = el('div', 'proj');
       const h = el('h3', '', g.name);
       h.appendChild(el('small', '', g.done + ' / ' + g.total + ' 済'));
@@ -338,6 +338,15 @@
     v.groups.forEach(g => {
       // 項目が1つで名前が同じ（テーマ）なら1行にする
       if (g.lines.length === 1 && g.lines[0].title === g.name) { row(g.name, g.lines[0], true); return; }
+      if (!g.lines.length) {
+        // 何も描けない行は、理由を書いておく
+        const tr = el('tr', 'group'), name = el('td', 'name', g.name), rest = el('td');
+        name.appendChild(el('small', '', g.open.every(t => !t.due) ? '日付未定' : 'この月はなし'));
+        rest.colSpan = v.days.length;
+        tr.append(name, rest);
+        body.appendChild(tr);
+        return;
+      }
       row(g.name, null, true);
       g.lines.forEach(l => row(l.title, l, false));
     });
@@ -351,6 +360,7 @@
     tab = name;
     Object.keys(loaders).forEach(n => { $('page-' + n).hidden = n !== name; });
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    document.querySelector('main').classList.toggle('wide', name !== 'talk');
   }
   const refresh = () => loaders[tab]();
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { showTab(b.dataset.tab); window.scrollTo(0, 0); refresh(); });
@@ -376,7 +386,7 @@
     const box = el('div', 'draft');
     d.ops.forEach(o => {
       let when = '';
-      if (o.kind === 'event') when = md(o.date) + ' ' + o.startTime + '-' + o.endTime + ' ';
+      if (o.kind === 'event') when = o.startTime ? md(o.date) + ' ' + o.startTime + '-' + o.endTime + ' ' : md(o.date) + (o.endDate ? '〜' + md(o.endDate) : '') + ' 終日 ';
       else if (o.date) when = o.startDate ? md(o.startDate) + '〜' + md(o.date) + ' ' : md(o.date) + 'まで ';
       box.appendChild(el('div', '', KIND[o.kind] + '　' + when + o.title));
     });
