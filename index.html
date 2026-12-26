@@ -22,13 +22,6 @@
   @media (min-width:900px) { main { display:grid; grid-template-columns:1fr 1fr; gap:18px; align-items:start; } }
   h2 { font-size:15px; color:var(--sub); margin:18px 4px 8px; }
   h2:first-child { margin-top:4px; }
-  .row { display:flex; gap:10px; margin-bottom:6px; }
-  .time { width:52px; flex:none; text-align:right; font-size:15px; color:var(--sub); padding-top:10px; font-variant-numeric:tabular-nums; }
-  .ev { flex:1; background:#fff; border-left:6px solid var(--navy); border-radius:12px; padding:9px 14px; box-shadow:0 1px 3px rgba(20,30,60,.08);
-        overflow-wrap:anywhere; }
-  .ev small { display:block; color:var(--sub); font-size:14px; }
-  .gap { flex:1; border:2px dashed #cfd4e0; border-radius:12px; padding:8px 14px; color:var(--sub); font-size:16px; }
-  .allday { background:#fff; border-left:6px solid var(--gold); border-radius:12px; padding:9px 14px; margin-bottom:6px; overflow-wrap:anywhere; }
   .todo { display:flex; align-items:center; gap:12px; background:#fff; border-radius:12px; padding:10px 12px; margin-bottom:6px; }
   .todo button { width:30px; height:30px; flex:none; border-radius:50%; border:2px solid var(--navy); background:#fff; font-size:16px; color:#fff; }
   .todo .t { flex:1; overflow-wrap:anywhere; }
@@ -105,9 +98,8 @@
     }
   }
 
-  /* ---------- 今日 ---------- */
+  /* ---------- 期限の近いToDo ---------- */
   const md = s => s ? (+s.slice(5, 7)) + '/' + (+s.slice(8, 10)) : '';
-  const span = m => m >= 60 ? Math.floor(m / 60) + '時間' + (m % 60 ? m % 60 + '分' : '') : m + '分';
 
   async function loadToday() {
     const r = await api({ action: 'today' });
@@ -116,19 +108,7 @@
     const v = r.view;
     const day = '日月火水木金土'[new Date(r.date + 'T00:00:00').getDay()];
     $('title').textContent = md(r.date) + '（' + day + '）';
-    const out = [el('h2', '', '今日の予定')];
-    v.allDay.forEach(t => out.push(el('div', 'allday', '終日　' + t)));
-    v.timeline.forEach(x => {
-      const row = el('div', 'row');
-      row.appendChild(el('div', 'time', x.start));
-      if (x.type === 'gap') row.appendChild(el('div', 'gap', '空き ' + span(x.minutes) + '（' + x.end + 'まで）'));
-      else {
-        const e = el('div', 'ev', x.title);
-        e.appendChild(el('small', '', x.start + '〜' + x.end));
-        row.appendChild(e);
-      }
-      out.push(row);
-    });
+    const out = [];
     let any = false;
     [['期限切れ', v.overdue, 'over'], ['今日まで', v.dueToday, ''], ['3日以内', v.others, '']].forEach(([name, list, cls]) => {
       if (!list.length) return;
