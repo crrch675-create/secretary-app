@@ -120,6 +120,8 @@
   dialog .btns button { height:46px; border-radius:12px; border:2px solid var(--navy); background:#fff; font-size:16px; padding:0 16px; }
   dialog .btns .save { background:var(--navy); color:#fff; font-weight:700; margin-left:auto; }
   dialog .btns .del { border-color:var(--ng); color:var(--ng); }
+  dialog .btns { flex-wrap:wrap; }
+  .proj h3 { cursor:pointer; }
   dialog .err { color:var(--ng); font-size:15px; margin-bottom:8px; }
 </style>
 </head>
@@ -152,6 +154,18 @@
     <label class="check" id="l-done"><input type="checkbox" id="f-done">完了</label>
     <div class="err" id="f-err" hidden></div>
     <div class="btns"><button type="button" class="del" id="f-del">削除</button><button type="button" id="f-close">閉じる</button><button type="submit" class="save" id="f-save">保存</button></div>
+  </form>
+</dialog>
+
+<dialog id="pedit">
+  <form id="pform" novalidate>
+    <h3>プロジェクトの編集</h3>
+    <label>名前<input id="p-title" maxlength="40" autocomplete="off"></label>
+    <div class="two"><label>開始日（任意）<input type="date" id="p-start"></label><label>終了日<input type="date" id="p-date"></label></div>
+    <label class="check" id="pl-shift"><input type="checkbox" id="p-shift" checked>開始日を動かしたら、内訳も同じ日数だけ動かす</label>
+    <div class="btns"><button type="button" id="p-add">＋ 内訳を追加</button><button type="button" id="p-ungroup">まとまりを解除</button></div>
+    <div class="err" id="p-err" hidden></div>
+    <div class="btns"><button type="button" class="del" id="p-del">まとめて削除</button><button type="button" id="p-close">閉じる</button><button type="submit" class="save" id="p-save">保存</button></div>
   </form>
 </dialog>
 
@@ -281,6 +295,48 @@
   $('f-del').onclick = () => { if (confirm('「' + $('f-title').value + '」を削除します。よろしいですか？')) commit('remove'); };
   $('f-close').onclick = () => $('editor').close();
 
+  /* ---------- プロジェクト全体の編集 ---------- */
+  let project = null;
+  function openProject(g, items) {
+    const members = g.ids.map(id => items[id]);
+    const same = x => x.replace(/\s/g, '').toLowerCase();
+    const heads = members.filter(t => same(t.title) === same(g.name));
+    const head = heads.find(t => t.due) || heads.find(t => t.long) || heads[0];
+    const children = members.length - heads.length;
+    project = { name: g.name, members: members, children: children };
+    $('p-title').value = g.name;
+    $('p-start').value = head ? startOf(head) : '';
+    $('p-date').value = head ? head.due : '';
+    $('p-shift').checked = true;
+    $('pl-shift').hidden = !children;
+    $('p-ungroup').hidden = !children;
+    $('p-err').hidden = true;
+    $('pedit').showModal();
+  }
+  async function projectCommit(op) {
+    const buttons = document.querySelectorAll('#pedit button');
+    buttons.forEach(b => b.disabled = true);
+    $('p-save').textContent = '処理中…';
+    const r = await api({ action: 'project', name: project.name, members: project.members.map(t => ({ id: t.id, long: !!t.long })),
+      change: { op: op, title: $('p-title').value, startDate: $('p-start').value, date: $('p-date').value, shift: $('p-shift').checked } });
+    buttons.forEach(b => b.disabled = false);
+    $('p-save').textContent = '保存';
+    if (!r.ok) { $('p-err').textContent = r.error; $('p-err').hidden = false; return; }
+    $('pedit').close();
+    refresh();
+  }
+  $('pform').onsubmit = e => { e.preventDefault(); projectCommit('update'); };
+  $('p-ungroup').onclick = () => {
+    if (confirm('「' + project.name + '」のまとまりを解除します。内訳' + project.children + '件は削除せず、プロジェクト名だけ外します。よろしいですか？')) projectCommit('ungroup');
+  };
+  $('p-del').onclick = () => {
+    const titles = project.members.map(t => '・' + t.title + (t.completed ? '（済）' : ''));
+    const list = titles.slice(0, 15).join('\n') + (titles.length > 15 ? '\n・ほか' + (titles.length - 15) + '件' : '');
+    if (confirm('次の' + titles.length + '件を削除します。元に戻せません。\n\n' + list)) projectCommit('delete');
+  };
+  $('p-add').onclick = () => { $('pedit').close(); openNew({ project: project.name }); };
+  $('p-close').onclick = () => $('pedit').close();
+
   /* ---------- 週 ---------- */
   let weekOffset = 0, tab = 'talk', weekData = null;
   const wide = window.matchMedia('(min-width:900px)');
@@ -407,6 +463,7 @@
     v.groups.filter(g => g.open.some(t => !t.long)).forEach(g => {
       const card = el('div', 'proj');
       const h = el('h3', '', g.name);
+      h.onclick = () => openProject(g, v.items);
       h.appendChild(el('small', '', g.done + ' / ' + g.total + ' 済'));
       card.appendChild(h);
       // 長期の項目はここでは完了にできない
@@ -443,7 +500,7 @@
       const name = el('td', 'name' + (group ? '' : ' sub'), label);
       name.title = label;
       const own = firstId(line) || (group ? (g.open.find(t => t.title === g.name) || {}).id : '');
-      name.onclick = () => own ? openTask(item(own)) : openNew({ project: g.name });
+      name.onclick = () => group ? openProject(g, v.items) : openTask(item(own));
       tr.appendChild(name);
       v.days.forEach(d => {
         const td = el('td', cls(d).trim());
@@ -474,8 +531,7 @@
         // 何も描けない行は、理由を書いておく
         const tr = el('tr', 'group'), name = el('td', 'name', g.name), rest = el('td');
         name.appendChild(el('small', '', g.open.every(t => !t.due) ? '日付未定' : 'この月はなし'));
-        const own = g.open.find(t => t.title === g.name);
-        name.onclick = rest.onclick = () => own ? openTask(item(own.id)) : openNew({ project: g.name });
+        name.onclick = rest.onclick = () => openProject(g, v.items);
         rest.colSpan = v.days.length;
         tr.append(name, rest);
         body.appendChild(tr);
