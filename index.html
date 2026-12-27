@@ -80,7 +80,7 @@
   .todo .d { font-size:14px; color:var(--sub); flex:none; }
   .todo.over .d { color:var(--ng); font-weight:700; }
   .todo.done .t { text-decoration:line-through; color:var(--sub); }
-  .todo.done button { background:var(--ok); border-color:var(--ok); }
+  .todo.done button:not(.act) { background:var(--ok); border-color:var(--ok); }
   .empty { color:var(--sub); padding:8px 4px; font-size:16px; }
   .msg { padding:12px 14px; border-radius:16px; margin-bottom:8px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; max-width:92%; }
   .msg.user { background:var(--navy); color:#fff; margin-left:auto; }
@@ -122,6 +122,14 @@
   dialog .btns .del { border-color:var(--ng); color:var(--ng); }
   dialog .btns { flex-wrap:wrap; }
   .proj h3 { cursor:pointer; }
+  .slot { border:2px dashed #c3cadb; border-radius:12px; padding:6px 12px; margin-bottom:6px; }
+  .slot .line { font-size:15px; color:var(--sub); }
+  .slot button { display:block; width:100%; text-align:left; border:1px solid var(--gold); background:#fffaf0; border-radius:10px; padding:8px 10px; margin-top:5px; font-size:16px; font-family:inherit; color:#1d2433; overflow-wrap:anywhere; }
+  .appt { background:#e7ebf5; border-left:6px solid var(--navy); border-radius:12px; padding:6px 12px; margin-bottom:6px; }
+  .todo .act { width:auto; height:32px; border-radius:10px; border:1px solid var(--navy); font-size:14px; color:var(--navy); padding:0 10px; }
+  .todo.done .act { border-color:var(--line); }
+  .dayhead { cursor:pointer; flex:1; }
+  .composer .tabs button { flex:1 1 auto; width:auto; min-width:0; font-size:13px; padding:0 4px; white-space:nowrap; }
   dialog .err { color:var(--ng); font-size:15px; margin-bottom:8px; }
 </style>
 </head>
@@ -131,14 +139,16 @@
   <div id="page-talk">
     <section><div id="chat"><div class="empty">例:「来週木曜10時に打合せ、それまでに資料を作る」<br>「セミナーの準備はどうなってる？」と聞くこともできます。<br>直前の操作は「戻して」で取り消せます。</div></div></section>
   </div>
+  <div id="page-today" hidden></div>
   <div id="page-week" hidden></div>
+  <div id="page-todos" hidden></div>
   <div id="page-projects" hidden></div>
 </main>
 <div class="composer"><div class="in">
   <textarea id="text" rows="1" placeholder="秘書に話す…"></textarea>
   <div class="btncol"><button id="mic" aria-label="話して入力">🎤</button><button id="send">送る</button></div>
 </div>
-<nav class="tabs"><button data-tab="talk" class="on">話す</button><button data-tab="week">週</button><button data-tab="projects">プロジェクト</button></nav></div>
+<nav class="tabs"><button data-tab="talk" class="on">話す</button><button data-tab="today">今日</button><button data-tab="week">週</button><button data-tab="projects">プロジェクト</button><button data-tab="todos">ToDo</button></nav></div>
 
 <dialog id="editor">
   <form id="form" novalidate>
@@ -151,6 +161,7 @@
     <div class="two" id="l-time"><label>開始時刻（空欄は終日）<input type="time" id="f-from"></label><label>終了時刻<input type="time" id="f-to"></label></div>
     <label id="l-project">プロジェクト（内訳なら元の件名）<input id="f-project" list="projects" maxlength="40" autocomplete="off"></label>
     <datalist id="projects"></datalist>
+    <label class="check" id="l-maybe"><input type="checkbox" id="f-maybe">検討中（やるかどうか未定）</label>
     <label class="check" id="l-done"><input type="checkbox" id="f-done">完了</label>
     <div class="err" id="f-err" hidden></div>
     <div class="btns"><button type="button" class="del" id="f-del">削除</button><button type="button" id="f-close">閉じる</button><button type="submit" class="save" id="f-save">保存</button></div>
@@ -242,6 +253,7 @@
     $('l-date').textContent = ev ? '日付' : '期限';
     $('l-start').hidden = ev; $('l-project').hidden = ev;
     $('l-end').hidden = !ev; $('l-time').hidden = !ev;
+    $('l-maybe').hidden = k !== 'task' || !!$('f-date').value;
   }
   function openForm(head, ref, v) {
     editing = ref;
@@ -255,6 +267,7 @@
     $('f-to').value = v.endTime || '';
     $('f-project').value = v.project || '';
     $('f-done').checked = !!v.done;
+    $('f-maybe').checked = !!v.maybe;
     $('l-kind').hidden = !!ref.id;
     $('l-done').hidden = !ref.id || v.kind === 'event';
     $('f-del').hidden = !ref.id;
@@ -264,7 +277,7 @@
   }
   const openNew = v => openForm('追加', {}, v || {});
   function openTask(t, done) {
-    openForm('編集', { id: t.id, long: !!t.long }, { kind: t.long ? 'long' : 'task', title: t.title, date: t.due, startDate: startOf(t), project: projectOf(t), done: done === undefined ? t.completed : done });
+    openForm('編集', { id: t.id, long: !!t.long }, { kind: t.long ? 'long' : 'task', title: t.title, date: t.due, startDate: startOf(t), project: projectOf(t), maybe: /\[maybe\]/.test(t.notes || ''), done: done === undefined ? t.completed : done });
   }
   function openEvent(e) {
     openForm('予定の編集', { id: e.id, calId: e.calId, startMs: e.startMs }, { kind: 'event', title: e.title, date: e.date,
@@ -275,7 +288,7 @@
     const k = $('f-kind').value;
     const item = Object.assign({ type: k === 'event' ? 'event' : 'task', long: k === 'long', title: $('f-title').value, date: $('f-date').value }, editing);
     if (k === 'event') { item.endDate = $('f-end').value; item.startTime = $('f-from').value; item.endTime = $('f-to').value; }
-    else { item.startDate = $('f-start').value; item.project = $('f-project').value; item.done = $('f-done').checked; }
+    else { item.maybe = !$('l-maybe').hidden && $('f-maybe').checked; item.startDate = $('f-start').value; item.project = $('f-project').value; item.done = $('f-done').checked; }
     if (editing.id) item.long = editing.long;
     return item;
   }
@@ -291,6 +304,7 @@
     refresh();
   }
   $('f-kind').onchange = shapeForm;
+  $('f-date').oninput = shapeForm;
   $('form').onsubmit = e => { e.preventDefault(); commit('save'); };
   $('f-del').onclick = () => { if (confirm('「' + $('f-title').value + '」を削除します。よろしいですか？')) commit('remove'); };
   $('f-close').onclick = () => $('editor').close();
@@ -368,7 +382,9 @@
     if (wide.matches) out.push(weekGrid(v, today));
     else v.days.forEach(d => {
       const box = el('div', 'day' + (d.date === today ? ' today' : ''));
-      const h = el('h3', '', dayLabel(d)), plus = el('button', '', '＋');
+      const h = el('h3'), label = el('span', 'dayhead', dayLabel(d) + ' ›'), plus = el('button', '', '＋');
+      label.onclick = () => openDay(d.date);
+      h.appendChild(label);
       plus.setAttribute('aria-label', dayLabel(d) + 'に予定を追加');
       plus.onclick = () => openNew({ kind: 'event', date: d.date });
       h.appendChild(plus);
@@ -398,7 +414,7 @@
     const px = m => (m - from) * 0.8 + 'px';
     const g = el('div', 'grid');
     g.appendChild(el('div'));
-    v.days.forEach(d => { const h = el('div', 'head' + (d.date === today ? ' today' : ''), dayLabel(d) + ' ＋'); h.onclick = () => openNew({ kind: 'event', date: d.date }); g.appendChild(h); });
+    v.days.forEach(d => { const h = el('div', 'head' + (d.date === today ? ' today' : ''), dayLabel(d) + ' ›'); h.onclick = () => openDay(d.date); g.appendChild(h); });
     g.appendChild(el('div'));
     v.days.forEach(d => {
       const c = el('div', 'ad');
@@ -433,6 +449,101 @@
     return g;
   }
   wide.addEventListener('change', drawWeek);
+
+  /* ---------- 今日（週の日付から来たときは、その日） ---------- */
+  let dayDate = '';
+  const shift = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  function openDay(date) { dayDate = date; showTab('today'); window.scrollTo(0, 0); loadDay(); }
+
+  async function loadDay() {
+    const box = $('page-today');
+    const want = dayDate;
+    if (!box.firstChild) box.replaceChildren(el('div', 'empty', '読み込み中…'));
+    const r = await api({ action: 'day', date: want });
+    if (want !== dayDate) return;
+    if (!r.ok) { box.replaceChildren(el('div', 'msg bot err', r.error)); return; }
+    drawDay(r);
+  }
+
+  // 空き時間の候補を押すと、その時間の予定にする
+  async function book(button, date, start, todo) {
+    const end = Math.min(1439, +start.slice(0, 2) * 60 + +start.slice(3) + todo.minutes);
+    const hm = ('0' + Math.floor(end / 60)).slice(-2) + ':' + ('0' + end % 60).slice(-2);
+    if (!confirm('「' + todo.title + '」を ' + start + '〜' + hm + ' の予定にします。よろしいですか？')) return;
+    button.disabled = true;                        // 二重登録を防ぐ
+    const r = await api({ action: 'save', item: { type: 'event', title: todo.title, date: date, startTime: start, endTime: hm } });
+    if (!r.ok) { button.disabled = false; alert(r.error); return; }
+    loadDay();
+  }
+
+  function drawDay(r) {
+    const v = r.view;
+    const nav = el('div', 'weeknav');
+    const move = (label, to) => { const b = el('button', '', label); b.onclick = () => openDay(to === r.today ? '' : to); return b; };
+    nav.append(move('‹ 前', shift(v.date, -1)), el('b', '', (v.isToday ? '今日 ' : '') + md(v.date) + '（' + v.weekday + '）'), move('次 ›', shift(v.date, 1)));
+    const bar = el('div', 'addbar'), add = el('button', 'add', '＋ 追加');
+    add.onclick = () => openNew({ date: v.date });
+    bar.appendChild(add);
+    const out = [nav, bar];
+    v.allDay.forEach(e => { const a = el('div', 'allday tap', e.title); a.onclick = () => openEvent(e); out.push(a); });
+    v.timeline.forEach(x => {
+      if (x.type === 'event') {
+        const a = el('div', 'appt'), l = el('div', 'line tap');
+        l.append(el('span', '', x.start + '-' + x.end), el('span', '', x.title));
+        a.appendChild(l);
+        a.onclick = () => openEvent(x.ref);
+        out.push(a);
+        return;
+      }
+      const s = el('div', 'slot'), l = el('div', 'line');
+      l.append(el('span', '', x.start + '-' + x.end), el('span', '', '空き'));
+      s.appendChild(l);
+      x.suggest.forEach(t => {
+        const b = el('button', '', '→ ' + t.title + '（' + t.minutes + '分' + (t.due ? '・' + md(t.due) + 'まで' : '') + '）');
+        b.onclick = () => book(b, v.date, x.start, t);
+        s.appendChild(b);
+      });
+      out.push(s);
+    });
+    out.push(el('h2', '', v.isToday ? '今日やるToDo' : 'この日のToDo'));
+    if (!v.todos.length) out.push(el('div', 'empty', 'ありません。'));
+    v.todos.forEach(t => out.push(todoRow(t, t.due < r.today ? 'over' : '')));
+    $('page-today').replaceChildren(...out);
+  }
+
+  /* ---------- ToDo ---------- */
+  async function loadTodos() {
+    const box = $('page-todos');
+    if (!box.firstChild) box.replaceChildren(el('div', 'empty', '読み込み中…'));
+    const r = await api({ action: 'todos' });
+    if (!r.ok) { box.replaceChildren(el('div', 'msg bot err', r.error)); return; }
+    const bar = el('div', 'addbar'), add = el('button', 'add', '＋ 追加');
+    add.onclick = () => openNew({});
+    bar.appendChild(add);
+    const out = [bar];
+    [['期限切れ・今日', 'now'], ['日付が決まっている', 'dated'], ['いつやるか未定', 'open', '今日やる', 'today'], ['検討中', 'maybe', 'やる', 'open']].forEach(([name, key, label, state]) => {
+      const list = r.board[key];
+      out.push(el('h2', '', name + '（' + list.length + '）'));
+      if (!list.length) out.push(el('div', 'empty', 'ありません。'));
+      list.forEach(t => {
+        const row = todoRow(t, t.due && t.due < r.today ? 'over' : '');
+        if (projectOf(t)) row.querySelector('.d').textContent = [md(t.due), projectOf(t)].filter(Boolean).join(' ');
+        if (label) {
+          const b = el('button', 'act', label);
+          b.onclick = async ev => {
+            ev.stopPropagation();
+            b.disabled = true;
+            const res = await api({ action: 'state', id: t.id, state: state });
+            if (!res.ok) { b.disabled = false; alert(res.error); return; }
+            loadTodos();
+          };
+          row.appendChild(b);
+        }
+        out.push(row);
+      });
+    });
+    box.replaceChildren(...out);
+  }
 
   /* ---------- プロジェクト ---------- */
   let monthOffset = 0;
@@ -546,15 +657,15 @@
   }
 
   /* ---------- タブ ---------- */
-  const loaders = { talk: showDate, week: loadWeek, projects: loadProjects };
+  const loaders = { talk: showDate, today: loadDay, week: loadWeek, projects: loadProjects, todos: loadTodos };
   function showTab(name) {
     tab = name;
     Object.keys(loaders).forEach(n => { $('page-' + n).hidden = n !== name; });
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
-    document.querySelector('main').classList.toggle('wide', name !== 'talk');
+    document.querySelector('main').classList.toggle('wide', name === 'week' || name === 'projects');
   }
   const refresh = () => loaders[tab]();
-  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { showTab(b.dataset.tab); window.scrollTo(0, 0); refresh(); });
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { if (b.dataset.tab === 'today') dayDate = ''; showTab(b.dataset.tab); window.scrollTo(0, 0); refresh(); });
 
   /* ---------- 対話 ---------- */
   const history_ = [];
@@ -579,7 +690,7 @@
       let when = '';
       if (o.kind === 'event') when = o.startTime ? md(o.date) + ' ' + o.startTime + '-' + o.endTime + ' ' : md(o.date) + (o.endDate ? '〜' + md(o.endDate) : '') + ' 終日 ';
       else if (o.date) when = o.startDate ? md(o.startDate) + '〜' + md(o.date) + ' ' : md(o.date) + 'まで ';
-      box.appendChild(el('div', '', KIND[o.kind] + '　' + when + o.title));
+      box.appendChild(el('div', '', (o.maybe ? '検討中' : KIND[o.kind]) + '　' + when + o.title));
     });
     addNode(box);
   }
