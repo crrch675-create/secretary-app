@@ -89,6 +89,9 @@
   .draft { border:2px solid var(--gold); background:#fffaf0; border-radius:16px; padding:10px 14px; margin-bottom:8px; }
   .draft div { padding:5px 0; border-bottom:1px solid #f0e6cc; overflow-wrap:anywhere; }
   .draft div:last-child { border:none; }
+  .draft .answers { display:flex; gap:8px; padding-top:8px; }
+  .answers button { flex:1; height:46px; border-radius:12px; border:2px solid var(--navy); background:#fff; font-size:17px; }
+  .answers .yes { background:var(--navy); color:#fff; font-weight:700; }
   .composer { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:1px solid var(--line); z-index:6;
               padding:10px 12px calc(10px + env(safe-area-inset-bottom)); }
   .composer .in { max-width:760px; margin:0 auto; display:flex; gap:8px; align-items:flex-end; }
@@ -684,14 +687,22 @@
 
   function showDraft(d) {
     document.querySelectorAll('.draft').forEach(n => n.remove());
-    if (!d || d.type !== 'add') return;
+    if (!d) return;
     const box = el('div', 'draft');
-    d.ops.forEach(o => {
+    (d.type === 'add' ? d.ops : []).forEach(o => {
       let when = '';
       if (o.kind === 'event') when = o.startTime ? md(o.date) + ' ' + o.startTime + '-' + o.endTime + ' ' : md(o.date) + (o.endDate ? '〜' + md(o.endDate) : '') + ' 終日 ';
       else if (o.date) when = o.startDate ? md(o.startDate) + '〜' + md(o.date) + ' ' : md(o.date) + 'まで ';
       box.appendChild(el('div', '', (o.maybe ? '検討中' : KIND[o.kind]) + '　' + when + o.title));
     });
+    // 押し忘れて未登録にならないよう、ボタンを出す
+    const btns = el('div', 'answers');
+    [[d.type === 'add' ? '登録する' : '実行する', 'yes'], ['やめる', 'no']].forEach(([label, cls]) => {
+      const b = el('button', cls, label);
+      b.onclick = () => { if (busy) return; $('text').value = label; send(); };
+      btns.appendChild(b);
+    });
+    box.appendChild(btns);
     addNode(box);
   }
 
